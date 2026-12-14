@@ -1,0 +1,62 @@
+spring:
+  application:
+    name: tdd
+  autoconfigure:
+    exclude:
+      # RedisEmbeddingStore 在启动时会立即调用 embeddingModel.dimension()（真实 API 调用），
+      # 百炼免费 embedding 额度耗尽时会导致启动失败；当前 /chat 未启用 RAG（contentRetriever），暂排除。
+      - dev.langchain4j.community.store.embedding.redis.spring.RedisEmbeddingStoreAutoConfiguration
+  data:
+    redis:
+      host: "192.168.6.100"
+      port: 6379
+      password: 123456
+langchain4j:
+  chat-memory:
+    max-messages: 20   # 每个会话只保留最近 20 条消息（约 10 轮对话），控制上下文与 Redis 占用
+  open-ai:
+    chat-model:
+      api-key: ${BAILIAN_KEY}
+      base-url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      model-name: "deepseek-v4.1-flash-1017"
+      log-requests: true
+      log-responses: true
+      max-retries: 1              # 推理模型重试会成倍放大耗时，失败交给上层重跑/降级
+      timeout: 600s               # 放宽读超时，配合“方案提出”拆分后的轻量单步
+    embedding-model:
+      api-key: ${BAILIAN_KEY}
+      base-url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      model-name: "text-embedding-v3"
+      log-requests: true
+      log-responses: true
+    streaming-chat-model:
+      api-key: ${BAILIAN_KEY}
+      base-url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      model-name: "deepseek-v4.1-flash-1017"
+      log-requests: true
+      log-responses: true
+  community:
+    redis:
+      host: "192.168.6.100"
+      port: 16379
+    dashscope:
+      chat-model:
+        api-key: ${BAILIAN_KEY}
+        model-name: "qwen-plus"
+      streaming-chat-model:
+        api-key: ${BAILIAN_KEY}
+        model-name: "qwen-plus"
+server:
+  port: 8080
+  servlet:
+    encoding:
+      force-response: true
+      charset: UTF-8
+logging:
+  level:
+    dev.langchain4j.http.client.log.LoggingHttpClient: WARN
+input-queue:
+  type: redis   # 单实例开发时可改为 memory
+
+graph-progress:
+  log-dir: logs/progress   # 进度日志落盘目录（相对 user.dir），JSONL 格式

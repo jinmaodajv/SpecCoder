@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SDD 工作流控制台</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --panel: #1a2233;
+    --border: #2a3450;
+    --text: #d7e1f5;
+    --muted: #7f8db0;
+    --accent: #4f8cff;
+    --ok: #35c98e;
+    --err: #ff5c6c;
+    --pause: #f0b24d;
+    --run: #4f8cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "SFMono-Regular", Consolas, "Microsoft YaHei", monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  main {
+    padding: 20px 24px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 16px;
+    max-width: 1280px;
+    margin: 0 auto;
+    align-items: start;
+  }
+  .left { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .right { display: flex; flex-direction: column; gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  input[type=text], select {
+    flex: 1; min-width: 200px;
+    background: #0b101a; color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 10px 12px; font-size: 14px; font-family: inherit;
+  }
+  input[type=text]:focus, select:focus { outline: none; border-color: var(--accent); }
+  button {
+    background: var(--accent); color: #fff; border: none; border-radius: 6px;
+    padding: 9px 16px; font-size: 13px; cursor: pointer; font-family: inherit;
+    white-space: nowrap;
+  }
+  button:hover { filter: brightness(1.1); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+  .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; display: inline-block; }
+  .b-RUNNING { background: #1b3a6b; color: #9dc2ff; }
+  .b-INTERRUPTED { background: #4a3510; color: #f0b24d; }
+  .b-COMPLETED { background: #123c2c; color: #35c98e; }
+  .b-FAILED { background: #4a1a20; color: #ff5c6c; }
+  .b-UNKNOWN { background: #333; color: #aaa; }
+  .meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; align-items: center; }
+  .meta span { color: var(--muted); }
+  .meta b { color: var(--text); font-weight: 600; }
+  .conn { font-size: 12px; }
+  .conn.on { color: var(--ok); }
+  .conn.off { color: var(--pause); }
+  #log {
+    height: 400px; overflow-y: auto;
+    background: #0b101a; border: 1px solid var(--border); border-radius: 6px;
+    padding: 12px; font-size: 13px; line-height: 1.7;
+  }
+  .line { white-space: pre-wrap; word-break: break-all; }
+  .line.sys { color: var(--muted); }
+  .line.ok  { color: var(--ok); }
+  .line.err { color: var(--err); }
+  .line.pause { color: var(--pause); }
+  .line.run { color: var(--run); }
+  .line.time { color: #445; margin-right: 8px; }
+  #error { color: var(--err); font-size: 13px; white-space: pre-wrap; }
+  #history { display: flex; flex-direction: column; gap: 8px; max-height: 620px; overflow-y: auto; }
+  .empty { color: var(--muted); font-size: 13px; padding: 12px 0; text-align: center; }
+  .hist-item {
+    border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+    cursor: pointer; transition: border-color .15s;
+  }
+  .hist-item:hover { border-color: var(--accent); }
+  .hist-item.active { border-color: var(--accent); background: #16213a; }
+  .hist-story { font-size: 13px; margin-bottom: 6px; word-break: break-all; }
+  .hist-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .hist-time { margin-left: auto; }
+  .queue-item { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .queue-item:last-child { border-bottom: none; }
+  .queue-content { flex: 1; word-break: break-all; }
+  .queue-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .queue-remove { background: transparent; border: 1px solid #5a2530; color: var(--err); padding: 2px 8px; font-size: 12px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+  .queue-remove:hover { filter: brightness(1.2); }
+  .b-NOW { background: #4a1a20; color: #ff5c6c; }
+  .b-NEXT { background: #1b3a6b; color: #9dc2ff; }
+  .b-LATER { background: #333; color: #aaa; }
+  .tok-sum { color: var(--text); }
+  .tok-agents { margin-top: 4px; display: flex; flex-direction: column; gap: 2px; }
+  .tok-agent { display: flex; gap: 10px; align-items: baseline; }
+  .tok-name { color: var(--muted); min-width: 170px; white-space: nowrap; }
+  .tok-nums { color: var(--text); }
+  .tok-toolbar { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; }
+  .tok-label { color: var(--muted); }
+  .tok-sort { flex: none; min-width: auto; background: #0b101a; color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; font-size: 12px; font-family: inherit; }
+  .tok-toggle { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 4px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
+  .tok-toggle:hover { filter: brightness(1.2); }
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>SDD 工作流控制台</h1>
+    <span class="sub">需求分析 → 输出方案 → 澄清研讨 → TDD 子图</span>
+  </header>
+
+  <main>
+    <div class="left">
+      <section class="card">
+        <div class="row">
+          <input type="text" id="story" placeholder="用户故事，例如：实现一个二进制转十进制的转换器">
+          <button id="btnStart" onclick="start()">启动流程</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="meta">
+          <span>会话 <b id="threadId">-</b></span>
+          <span>状态 <b id="statusBadge" class="badge b-UNKNOWN">UNKNOWN</b></span>
+          <span>队列 <b id="queueSize">0</b></span>
+          <span class="conn off" id="connState">SSE：未连接</span>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="ghost" id="btnReconnect" onclick="reconnect()" disabled>重新连接</button>
+          <button class="ghost" onclick="clearCurrent()" disabled id="btnClearCurrent">清除当前</button>
+        </div>
+        <div id="tokenUsage" style="margin-top:8px;font-size:12px;color:var(--muted)">Tokens：-</div>
+        <div id="error" style="margin-top:8px"></div>
+      </section>
+
+      <section class="card">
+        <div class="row" style="margin-bottom:10px">
+          <input type="text" id="appendStory" placeholder="追加用户故事（流程中断或运行中都可入队）">
+          <select id="priority">
+            <option value="NEXT">NEXT（下一间隙注入）</option>
+            <option value="NOW">NOW（立即中断注入）</option>
+            <option value="LATER">LATER（本轮结束后处理）</option>
+          </select>
+          <button id="btnSubmit" onclick="submit()" disabled>提交追加</button>
+        </div>
+        <div id="queueList" style="margin-top:10px"></div>
+      </section>
+
+      <section class="card">
+        <div id="log"></div>
+      </section>
+    </div>
+
+    <div class="right">
+      <section class="card">
+        <div class="row" style="justify-content:space-between">
+          <b>会话列表</b>
+          <button class="ghost" onclick="refreshHistory()">刷新</button>
+        </div>
+        <div id="history" style="margin-top:10px"></div>
+      </section>
+    </div>
+  </main>
+
+<script>
+  let threadId = null;
+  let currentStory = '';
+  let es = null;
+  let pollTimer = null;
+  let tokenSort = 'total';       // 按 total / input / output / name 排序
+  let tokenCollapsed = false;    // 是否折叠各 Agent 明细
+  let lastTokenData = null;      // 最近一次 token 数据，排序/折叠时本地重绘
+
+  const $ = id => document.getElementById(id);
+  const now = () => new Date().toLocaleTimeString('zh-CN', { hour12: false });
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+  }
+
+  // ==================== 日志 ====================
+
+  function addLog(msg, cls, ts) {
+    const log = $('log');
+    const line = document.createElement('div');
+    line.className = 'line ' + cls;
+    const t = document.createElement('span');
+    t.className = 'time';
+    t.textContent = ts ? new Date(ts).toLocaleTimeString('zh-CN', { hour12: false }) : now();
+    line.appendChild(t);
+    line.appendChild(document.createTextNode(msg));
+    log.appendChild(line);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function setConn(text, on) {
+    const el = $('connState');
+    el.textContent = 'SSE：' + text;
+    el.className = 'conn ' + (on ? 'on' : 'off');
+  }
+
+  // ==================== 状态 ====================
+
+  function setStatus(raw) {
+    const text = String(raw || '');
+    const status = text.split('：')[0];
+    const badge = $('statusBadge');
+    badge.textContent = text || 'UNKNOWN';
+    badge.className = 'badge b-' + (['RUNNING','INTERRUPTED','COMPLETED','FAILED'].includes(status) ? status : 'UNKNOWN');
+    if (text.startsWith('FAILED')) $('error').textContent = text;
+    if (status === 'COMPLETED' || status === 'FAILED') {
+      stopPolling();
+      refreshHistory();
+    }
+  }
+
+  // ==================== 会话列表（服务端） ====================
+
+  async function fetchSessions() {
+    try {
+      const res = await fetch('/api/graph/sessions');
+      if (!res.ok) return [];
+      return await res.json();
+    } catch { return []; }
+  }
+
+  function renderSessionList(list) {
+    const box = $('history');
+    box.innerHTML = '';
+    if (!list || !list.length) { box.innerHTML = '<div class="empty">暂无会话</div>'; return; }
+    list.forEach(s => {
+      const item = document.createElement('div');
+      item.className = 'hist-item' + (s.threadId === threadId ? ' active' : '');
+      const t = new Date(s.updatedAt).toLocaleString('zh-CN', { hour12: false });
+      item.innerHTML =
+        '<div class="hist-story">' + escapeHtml(s.story || '(无标题)') + '</div>' +
+        '<div class="hist-meta">' +
+          '<span class="hist-tid">' + escapeHtml(s.threadId) + '</span>' +
+          '<span class="badge b-' + (s.status || 'UNKNOWN') + '">' + escapeHtml(s.status || 'UNKNOWN') + '</span>' +
+          '<span class="hist-time">' + t + '</span>' +
+        '</div>';
+      item.onclick = () => resumeSession(s.threadId, s.story);
+      box.appendChild(item);
+    });
+  }
+
+  async function refreshHistory() {
+    renderSessionList(await fetchSessions());
+  }
+
+  // ==================== 日志回放 ====================
+
+  async function loadLog(id) {
+    try {
+      const res = await fetch('/api/graph/' + id + '/log');
+      if (!res.ok) return;
+      const entries = await res.json();
+      $('log').innerHTML = '';
+      entries.forEach(renderLogEntry);
+    } catch { /* 忽略 */ }
+  }
+
+  function renderLogEntry(e) {
+    const d = e.message || '';
+    if (e.event === 'node') {
+      const cls = d.startsWith('✔') ? 'ok'
+                : d.startsWith('✖') ? 'err'
+                : d.startsWith('⏸') ? 'pause'
+                : 'run';
+      addLog(d, cls, e.timestamp);
+    } else if (e.event === 'status') {
+      addLog('状态 → ' + d, d.startsWith('FAILED') ? 'err' : d.startsWith('COMPLETED') ? 'ok' : 'sys', e.timestamp);
+    } else {
+      addLog(d, 'sys', e.timestamp);
+    }
+  }
+
+  async function fetchQueue() {
+    if (!threadId) return;
+    try {
+      const res = await fetch('/api/graph/' + threadId + '/queue');
+      if (!res.ok) return;
+      renderQueue(await res.json());
+    } catch { /* 忽略 */ }
+  }
+
+  function renderQueue(list) {
+    const box = $('queueList');
+    box.innerHTML = '';
+    if (!list || !list.length) {
+      box.innerHTML = '<div class="empty">暂无待处理的故事</div>';
+      return;
+    }
+    list.forEach(u => {
+      const item = document.createElement('div');
+      item.className = 'queue-item';
+      const t = u.timestamp ? new Date(u.timestamp).toLocaleString('zh-CN', { hour12: false }) : '';
+      item.innerHTML =
+        '<span class="badge b-' + escapeHtml(u.priority || '') + '">' + escapeHtml(u.priority || '') + '</span>' +
+        '<span class="queue-content">' + escapeHtml(u.content) + '</span>' +
+        '<span class="queue-meta">#' + u.seq + (t ? ' · ' + t : '') + '</span>' +
+        '<button class="queue-remove" onclick="removeStory(' + u.seq + ')">移除</button>';
+      box.appendChild(item);
+    });
+  }
+
+  async function removeStory(seq) {
+    if (!threadId) return;
+    if (!confirm('确认移除这条待处理故事（#' + seq + '）？')) return;
+    try {
+      const res = await fetch('/api/graph/' + threadId + '/messages/' + seq, { method: 'DELETE' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      $('queueSize').textContent = data.queueSize ?? 0;
+      fetchQueue();
+      if (data.removed) {
+        addLog('已移除待处理故事 #' + seq, 'ok');
+      } else {
+        addLog('故事 #' + seq + ' 已被消费或不存在，未做移除', 'pause');
+      }
+    } catch (e) {
+      addLog('移除失败：' + e.message, 'err');
+    }
+  }
+
+  async function fetchTokens() {
+    if (!threadId) return;
+    try {
+      const res = await fetch('/api/graph/' + threadId + '/tokens');
+      if (!res.ok) return;
+      lastTokenData = await res.json();
+      renderTokens(lastTokenData);
+    } catch { /* 忽略 */ }
+  }
+
+  function renderTokens(d) {
+    const el = $('tokenUsage');
+    if (!d || (d.totalTokens === 0 && (!d.agents || !d.agents.length))) {
+      el.textContent = 'Tokens：暂无';
+      return;
+    }
+    let html = '<div class="tok-sum">Tokens：输入 ' + d.inputTokens + ' / 输出 ' + d.outputTokens + ' / 总计 ' + d.totalTokens + '</div>';
+    if (d.agents && d.agents.length) {
+      const agents = [...d.agents].sort((a, b) => {
+        if (tokenSort === 'name') return a.agent.localeCompare(b.agent);
+        const va = tokenSort === 'input' ? a.inputTokens : tokenSort === 'output' ? a.outputTokens : (a.inputTokens + a.outputTokens);
+        const vb = tokenSort === 'input' ? b.inputTokens : tokenSort === 'output' ? b.outputTokens : (b.inputTokens + b.outputTokens);
+        return vb - va; // 数值降序
+      });
+      html += '<div class="tok-toolbar">' +
+        '<span class="tok-label">按 Agent</span>' +
+        '<select class="tok-sort" onchange="setTokenSort(this.value)">' +
+          '<option value="total"' + (tokenSort === 'total' ? ' selected' : '') + '>按总 token</option>' +
+          '<option value="input"' + (tokenSort === 'input' ? ' selected' : '') + '>按输入</option>' +
+          '<option value="output"' + (tokenSort === 'output' ? ' selected' : '') + '>按输出</option>' +
+          '<option value="name"' + (tokenSort === 'name' ? ' selected' : '') + '>按名称</option>' +
+        '</select>' +
+        '<button class="tok-toggle" onclick="toggleTokens()">' + (tokenCollapsed ? '展开' : '折叠') + '</button>' +
+      '</div>';
+      if (!tokenCollapsed) {
+        html += '<div class="tok-agents">' +
+          agents.map(a =>
+            '<div class="tok-agent">' +
+              '<span class="tok-name">' + escapeHtml(a.agent) + '</span>' +
+              '<span class="tok-nums">输入 ' + a.inputTokens + ' · 输出 ' + a.outputTokens + ' · 总 ' + (a.inputTokens + a.outputTokens) + '</span>' +
+            '</div>'
+          ).join('') +
+        '</div>';
+      }
+    }
+    el.innerHTML = html;
+  }
+
+  function setTokenSort(v) {
+    tokenSort = v;
+    renderTokens(lastTokenData);
+  }
+
+  function toggleTokens() {
+    tokenCollapsed = !tokenCollapsed;
+    renderTokens(lastTokenData);
+  }
+
+  // ==================== 主流程 ====================
+
+  async function start() {
+    const story = $('story').value.trim();
+    if (!story) { addLog('请输入用户故事', 'err'); return; }
+
+    $('btnStart').disabled = true;
+    addLog('正在创建会话…', 'sys');
+    try {
+      const res = await fetch('/api/graph/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ story })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      await openSession(data.threadId, story);
+      addLog('会话创建成功：' + data.threadId, 'sys');
+    } catch (e) {
+      addLog('启动失败：' + e.message, 'err');
+    } finally {
+      $('btnStart').disabled = false;
+    }
+  }
+
+  async function openSession(id, story) {
+    threadId = id;
+    currentStory = story || '';
+    $('threadId').textContent = id;
+    $('story').value = currentStory;
+    $('log').innerHTML = '';
+    $('error').textContent = '';
+    $('queueSize').textContent = '0';
+    $('tokenUsage').textContent = 'Tokens：-';
+    $('btnSubmit').disabled = false;
+    $('btnReconnect').disabled = false;
+    $('btnClearCurrent').disabled = false;
+
+    await loadLog(id);       // 先回放历史日志
+    connectSSE(id);          // 再订阅实时流
+    startPolling(id);
+    fetchStatus();
+    fetchQueue();
+    refreshHistory();
+  }
+
+  async function resumeSession(id, story) {
+    await openSession(id, story);
+    addLog('已恢复会话 ' + id, 'sys');
+  }
+
+  function reconnect() {
+    if (!threadId) { addLog('没有可重连的会话', 'err'); return; }
+    addLog('手动重新连接…', 'sys');
+    connectSSE(threadId);
+    startPolling(threadId);
+    fetchStatus();
+  }
+
+  function clearCurrent() {
+    if (es) es.close();
+    stopPolling();
+    threadId = null;
+    currentStory = '';
+    $('threadId').textContent = '-';
+    $('statusBadge').textContent = 'UNKNOWN';
+    $('statusBadge').className = 'badge b-UNKNOWN';
+    $('queueSize').textContent = '0';
+    $('queueList').innerHTML = '';
+    $('tokenUsage').textContent = 'Tokens：-';
+    $('error').textContent = '';
+    $('log').innerHTML = '';
+    $('btnSubmit').disabled = true;
+    $('btnReconnect').disabled = true;
+    $('btnClearCurrent').disabled = true;
+    setConn('未连接', false);
+    refreshHistory();
+    addLog('已清除当前会话视图', 'sys');
+  }
+
+  // ==================== SSE / 轮询 ====================
+
+  function connectSSE(id) {
+    if (es) es.close();
+    setConn('连接中…', false);
+    es = new EventSource('/api/graph/' + id + '/stream');
+
+    es.onopen = () => setConn('已连接', true);
+    es.addEventListener('connected', e => addLog('SSE 已连接', 'sys'));
+    es.addEventListener('node', e => {
+      const d = e.data || '';
+      const cls = d.startsWith('✔') ? 'ok'
+                : d.startsWith('✖') ? 'err'
+                : d.startsWith('⏸') ? 'pause'
+                : 'run';
+      addLog(d, cls);
+    });
+    es.addEventListener('status', e => {
+      const d = e.data || '';
+      setStatus(d);
+      addLog('状态 → ' + d, d.startsWith('FAILED') ? 'err' : d.startsWith('COMPLETED') ? 'ok' : 'sys');
+    });
+    es.onerror = () => setConn('重连中…', false); // EventSource 会自动重连
+  }
+
+  async function fetchStatus() {
+    if (!threadId) return;
+    fetchQueue();
+    fetchTokens();
+    try {
+      const res = await fetch('/api/graph/' + threadId + '/status');
+      if (res.status === 404) {
+        $('statusBadge').textContent = 'NOT_FOUND';
+        $('statusBadge').className = 'badge b-UNKNOWN';
+        stopPolling();
+        return;
+      }
+      if (!res.ok) return;
+      const data = await res.json();
+      $('queueSize').textContent = data.queueSize ?? 0;
+      if (data.status) {
+        setStatus(data.status + (data.error ? '：' + data.error : ''));
+      }
+    } catch { /* 网络瞬时错误忽略 */ }
+  }
+
+  function startPolling(id) {
+    stopPolling();
+    pollTimer = setInterval(() => fetchStatus(), 3000);
+  }
+  function stopPolling() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  // ==================== 追加故事 ====================
+
+  async function submit() {
+    const story = $('appendStory').value.trim();
+    if (!threadId || !story) { addLog('请先启动流程并填写追加内容', 'err'); return; }
+    const priority = $('priority').value;
+
+    $('btnSubmit').disabled = true;
+    try {
+      const res = await fetch('/api/graph/' + threadId + '/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ story, priority })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      $('queueSize').textContent = data.queueSize ?? 0;
+      $('appendStory').value = '';
+      addLog('已入队 #' + data.seq + '（' + priority + '），队列 ' + data.queueSize + ' 条', 'sys');
+      fetchQueue();
+    } catch (e) {
+      addLog('提交失败：' + e.message, 'err');
+    } finally {
+      $('btnSubmit').disabled = false;
+    }
+  }
+
+  // ==================== 初始化 ====================
+
+  refreshHistory();
+</script>
+</body>
+</html>
